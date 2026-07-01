@@ -1,0 +1,87 @@
+/*
+    ModbusIP_ESP32.cpp - ESP32 transport adapter for the Modbus base library.
+    Derived from ModbusIP_ESP8266 by André Sarmento Barbosa.
+    Original project: https://github.com/andresarmento/modbus-esp8266
+    Original copyright and BSD 3-Clause license retained in THIRD_PARTY_NOTICES.md.
+*/
+#include "ModbusIP_ESP32.h"
+
+ModbusIP_ESP32::ModbusIP_ESP32(uint16_t port)
+    : _server(port), _port(port) {}
+
+void ModbusIP_ESP32::begin() {
+    _server.begin();
+}
+
+bool ModbusIP_ESP32::readExact(WiFiClient& client, uint8_t* buffer, size_t length) {
+    const uint32_t start = millis();
+    size_t received = 0;
+
+    while (received < length && (millis() - start) < kReadTimeoutMs) {
+        if (client.available()) {
+            const int value = client.read();
+            if (value >= 0) {
+                buffer[received++] = static_cast<uint8_t>(value);
+            }
+        } else {
+            delay(1);
+        }
+    }
+    return received == length;
+}
+
+void ModbusIP_ESP32::task() {
+    WiFiClient client = _server.available();
+    if (!client) {
+        return;
+    }
+
+    if (!readExact(client, _mbap, sizeof(_mbap))) {
+        client.stop();
+        return;
+    }
+
+    // Protocol identifier must be zero for Modbus/TCP.
+    if (_mbap[2] != 0 || _mbap[3] != 0) {
+        client.stop();
+        return;
+    }
+
+    // MBAP length includes Unit Identifier. PDU length excludes it.
+    const uint16_t lengthField = (static_cast<uint16_t>(_mbap[4]) << 8) | _mbap[5];
+    if (lengthField < 2 || lengthField - 1 > kMaxPdu) {
+        client.stop();
+        return;
+    }
+
+    _len = static_cast<uint8_t>(lengthField - 1);
+    _frame = static_cast<byte*>(malloc(_len));
+    if (!_frame) {
+        client.stop();
+        return;
+    }
+
+    if (!readExact(client, _frame, _len)) {
+        free(_frame);
+        _frame = nullptr;
+        _len = 0;
+        client.stop();
+        return;
+    }
+
+    receivePDU(_frame);
+
+    if (_reply != MB_REPLY_OFF) {
+        const uint16_t responseLength = static_cast<uint16_t>(_len) + 1;
+        _mbap[4] = responseLength >> 8;
+        _mbap[5] = responseLength & 0xFF;
+
+        client.write(_mbap, sizeof(_mbap));
+        client.write(_frame, _len);
+    }
+
+    free(_frame);
+    _frame = nullptr;
+    _len = 0;
+    client.stop();
+}

@@ -1,0 +1,56 @@
+"""Generate deterministic demo telemetry for dashboard development without hardware."""
+from __future__ import annotations
+
+import csv
+import math
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parents[1] / "data" / "demo_telemetry.csv"
+
+
+def main() -> None:
+    OUT.parent.mkdir(exist_ok=True)
+    start = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+    with OUT.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "timestamp_utc",
+                "gateway",
+                "status",
+                "temperature_c",
+                "current_a",
+                "voltage_v",
+                "power_w",
+                "alarm_flags",
+                "uptime_minutes",
+            ],
+        )
+        writer.writeheader()
+
+        for index in range(180):
+            t = index / 5.0
+            temperature = 24.5 + 4.0 * math.sin(t / 8.0)
+            current = 1.25 + 0.30 * math.sin(t / 4.0)
+            voltage = 230.0 + 2.0 * math.sin(t / 12.0)
+            alarm_flags = 1 if temperature > 28.0 else 0
+            writer.writerow(
+                {
+                    "timestamp_utc": (start + timedelta(minutes=index)).isoformat(),
+                    "gateway": "gateway-01",
+                    "status": 2 if alarm_flags else 1,
+                    "temperature_c": round(temperature, 2),
+                    "current_a": round(current, 3),
+                    "voltage_v": round(voltage, 2),
+                    "power_w": round(voltage * current),
+                    "alarm_flags": alarm_flags,
+                    "uptime_minutes": index,
+                }
+            )
+    print(f"Wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()

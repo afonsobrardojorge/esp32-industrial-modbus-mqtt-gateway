@@ -1,0 +1,109 @@
+# ESP32 Industrial Modbus-to-MQTT Gateway
+
+[![Telemetry contract tests](https://github.com/YOUR-USERNAME/esp32-industrial-modbus-mqtt-gateway/actions/workflows/tests.yml/badge.svg)](https://github.com/YOUR-USERNAME/esp32-industrial-modbus-mqtt-gateway/actions/workflows/tests.yml)
+
+An educational industrial-telemetry prototype that exposes scaled electrical and condition-monitoring values through **Modbus/TCP** while publishing the same telemetry to an **MQTT** broker.
+
+It is designed as a bridge between a supervisory Modbus client and modern dashboard or data-pipeline tooling. The repository includes a deterministic simulation mode, a Streamlit dashboard and contract tests so the project can be demonstrated without physical hardware.
+
+> **Project status:** prototype / learning project. It is not certified for safety, production control or mains-voltage measurement.
+
+## What I implemented
+
+- ESP32 firmware for Wi-Fi, Modbus/TCP and MQTT telemetry;
+- industrial register map with scaled values for voltage, current, power, temperature and alarms;
+- Modbus command register for testable alarm/clear workflows;
+- deterministic simulation mode for hardware-free demos;
+- MQTT telemetry contract and automated Python tests;
+- Streamlit dashboard for local visualisation;
+- deployment notes, wiring outline and explicit third-party attribution.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    S[Sensor inputs or simulation] --> E[ESP32 Gateway]
+    E -->|Holding registers| M[Modbus/TCP client / SCADA]
+    E -->|JSON telemetry| Q[MQTT broker]
+    Q --> D[Dashboard / historian]
+    E --> A[Alarm flags and status]
+```
+
+## Register map
+
+| Holding register | Meaning | Encoding |
+|---:|---|---|
+| 0 | Device status | `0=offline`, `1=ready`, `2=warning`, `3=alarm` |
+| 1 | Temperature | °C × 10 |
+| 2 | Current | A × 100 |
+| 3 | Voltage | V × 10 |
+| 4 | Power | W |
+| 5 | Alarm flags | bitmask |
+| 6 | Uptime | minutes |
+| 10 | Command | `1=clear alarms`, `2=force demo alarm` |
+
+Complete details: [`docs/register-map.md`](docs/register-map.md).
+
+## Quick start
+
+### 1. Firmware
+
+Install [PlatformIO](https://platformio.org/) and copy the local configuration template:
+
+```bash
+cp firmware/include/config.example.h firmware/include/config.h
+```
+
+Set your Wi-Fi and MQTT broker values in `firmware/include/config.h`, then:
+
+```bash
+cd firmware
+pio run --target upload
+pio device monitor
+```
+
+The ESP32 exposes Modbus/TCP on port `502` by default and publishes telemetry at the interval defined in `config.h`.
+
+### 2. Dashboard demo
+
+```bash
+python tools/generate_demo_telemetry.py
+python -m pip install -r requirements.txt
+streamlit run dashboard/app.py
+```
+
+### 3. Test the telemetry contract
+
+```bash
+python -m pip install pytest
+python -m pytest -q
+```
+
+## Suggested hardware
+
+- ESP32 development board;
+- MAX3485 / MAX485 module for future RS-485 expansion;
+- DS18B20, NTC or similar temperature sensor;
+- ACS712/INA219 for low-voltage current prototype experiments;
+- isolated and appropriately rated hardware for any real power measurement.
+
+See [`docs/hardware-and-safety.md`](docs/hardware-and-safety.md).
+
+## Roadmap
+
+- [ ] Modbus RTU / RS-485 polling mode;
+- [ ] MQTT reconnect backoff and offline message queue;
+- [ ] TLS-enabled MQTT option;
+- [ ] InfluxDB / Grafana deployment example;
+- [ ] real sensor drivers and calibration workflow;
+- [ ] hardware-in-the-loop test record.
+
+## Third-party attribution
+
+This project includes a modified ESP32 transport adaptation based on the open-source Modbus library by **André Sarmento Barbosa**. The original project uses the BSD 3-Clause License. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`LICENSES/BSD-3-Clause-modbus-esp8266.txt`](LICENSES/BSD-3-Clause-modbus-esp8266.txt).
+
+This repository is an independent educational integration. It is not affiliated with or endorsed by the original author.
+
+## License
+
+The files written for this project are released under the MIT License. Third-party code remains subject to its original BSD 3-Clause terms.
